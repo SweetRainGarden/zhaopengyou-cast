@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>找朋友 · 投屏</title>
+    <!-- Theme.kt's tableBg: the TV shows it until Compose draws. -->
+    <style>
+        html, body { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #0F1A21; }
+        #app { width: 100%; height: 100%; }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+    <!--
+      投屏页 (REQ-314, docs/CAST.md): window.zpyCastReceiver, read by CastReceiverRoot.kt (this module). Google's receiver
+      SDK starts here, before the bundle has come: the TV drops an app that hasn't said "ready" within 60 s. Frames wait
+      here for the app; each is a whole table, so only the latest is kept. Off a TV, window.zpyCastFrame(json) stands in
+      for a sender. No options.customNamespaces: the listener already registers the namespace, and declaring it again
+      makes start() throw (docs/CAST.md 坑 2). The same block is in composeApp's index.html, for ?cast=1 in the app.
+    -->
+    <script>
+        window.zpyCastReceiver = (() => {
+            const NAMESPACE = "urn:x-cast:garden.sweetrain.zhaopengyou.table";
+            let onFrame = null;
+            let latest = null;
+            const deliver = (json) => { if (onFrame) onFrame(json); else latest = json; };
+            window.zpyCastFrame = (frame) => deliver(typeof frame === "string" ? frame : JSON.stringify(frame));
+            const s = document.createElement("script");
+            s.src = "https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js";
+            s.onload = () => {
+                try {
+                    const framework = window.cast.framework;
+                    const context = framework.CastReceiverContext.getInstance();
+                    // The SDK hands JSON messages over already parsed.
+                    context.addCustomMessageListener(NAMESPACE, (event) => window.zpyCastFrame(event.data));
+                    context.addEventListener(framework.system.EventType.SENDER_DISCONNECTED, () => {
+                        if (context.getSenders().length === 0) context.stop();
+                    });
+                    const options = new framework.CastReceiverOptions();
+                    options.disableIdleTimeout = true; // a hand of 升级 can be quiet for a while
+                    context.start(options);
+                } catch (e) {
+                    console.warn("cast receiver: not on a cast device?", e);
+                }
+            };
+            document.head.appendChild(s);
+            return {
+                active: true,
+                listen(listener) {
+                    onFrame = listener;
+                    if (latest !== null) listener(latest);
+                    latest = null;
+                },
+            };
+        })();
+    </script>
+    <script src="castreceiver.js" defer></script>
+</body>
+</html>
